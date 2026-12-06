@@ -100,71 +100,6 @@ variable "storage_container_name" {
   type        = string
 }
 
-variable "acr_name" {
-  description = "Globally unique ACR name"
-  type        = string
-}
-
-variable "acr_sku" {
-  description = "Azure Container Registry SKU."
-  type        = string
-  default     = "Basic"
-}
-
-variable "acr_admin_enabled" {
-  description = "If true, enables ACR admin credentials for VM-based Kubernetes imagePullSecret."
-  type        = bool
-  default     = true
-}
-
-variable "github_actions_oidc_application_client_id" {
-  description = "GitHub Actions OIDC용 App 등록의 애플리케이션(클라이언트) ID(AZURE_CLIENT_ID). 설정 시 해당 서비스 주체에 프로덕션 ACR에 AcrPush 부여. federation 자격 증명은 Entra에서 별도 설정."
-  type        = string
-  default     = null
-}
-
-variable "redis_cache_name" {
-  description = "Globally unique Azure Cache for Redis name."
-  type        = string
-  default     = "kusitms-mate-redis"
-}
-
-variable "redis_capacity" {
-  description = "Azure Cache for Redis capacity. 0=C0 (250MB). C1→C0 in-place 다운그레이드는 Azure가 불가 — 변경 시 redis cache replace 필요."
-  type        = number
-  default     = 0
-}
-
-variable "redis_family" {
-  description = "Azure Cache for Redis family."
-  type        = string
-  default     = "C"
-}
-
-variable "redis_sku_name" {
-  description = "Azure Cache for Redis SKU."
-  type        = string
-  default     = "Basic"
-}
-
-variable "redis_minimum_tls_version" {
-  description = "Minimum TLS version for Redis."
-  type        = string
-  default     = "1.2"
-}
-
-variable "redis_private_dns_zone_name" {
-  description = "Private DNS zone name for Azure Cache for Redis."
-  type        = string
-  default     = "privatelink.redis.cache.windows.net"
-}
-
-variable "redis_private_dns_zone_link_name" {
-  description = "VNet link name for Redis private DNS zone."
-  type        = string
-  default     = "redis-private-dns-zone-link"
-}
-
 variable "key_vault_name" {
   description = "Globally unique Key Vault name"
   type        = string
@@ -208,12 +143,6 @@ variable "app_identity_assign_key_vault_secrets_user" {
 
 variable "app_identity_assign_storage_blob_data_contributor" {
   description = "Assign Storage Blob Data Contributor to app managed identity."
-  type        = bool
-  default     = true
-}
-
-variable "app_identity_assign_acr_pull" {
-  description = "Assign AcrPull on ACR for app MI"
   type        = bool
   default     = true
 }

@@ -88,56 +88,6 @@ output "storage_container_name" {
   value       = module.storage.storage_container_name
 }
 
-output "acr_id" {
-  description = "Azure Container Registry resource id."
-  value       = module.container_registry.id
-}
-
-output "acr_name" {
-  description = "Azure Container Registry name."
-  value       = module.container_registry.name
-}
-
-output "acr_login_server" {
-  description = "ACR login server (image host)."
-  value       = module.container_registry.login_server
-}
-
-output "redis_cache_id" {
-  description = "Azure Cache for Redis resource id."
-  value       = module.redis.id
-}
-
-output "redis_cache_name" {
-  description = "Azure Cache for Redis name."
-  value       = module.redis.name
-}
-
-output "redis_hostname" {
-  description = "Azure Cache for Redis hostname."
-  value       = module.redis.hostname
-}
-
-output "redis_ssl_port" {
-  description = "Azure Cache for Redis TLS port."
-  value       = module.redis.ssl_port
-}
-
-output "redis_private_dns_zone_id" {
-  description = "Redis private DNS zone id."
-  value       = module.redis.private_dns_zone_id
-}
-
-output "redis_private_endpoint_id" {
-  description = "Redis private endpoint id."
-  value       = module.redis.private_endpoint_id
-}
-
-output "redis_private_endpoint_ip_address" {
-  description = "Redis private endpoint IP address."
-  value       = module.redis.private_endpoint_ip_address
-}
-
 output "key_vault_id" {
   description = "Key Vault resource id."
   value       = module.keyvault.id
@@ -201,11 +151,6 @@ output "app_identity_storage_blob_contributor_role_assignment_id" {
   value       = module.identity_role_assignments.storage_blob_data_contributor_assignment_id
 }
 
-output "app_identity_acr_pull_role_assignment_id" {
-  description = "Role assignment: MI -> ACR (AcrPull)."
-  value       = module.identity_role_assignments.acr_pull_assignment_id
-}
-
 output "storage_account_id" {
   description = "Referenced Storage Account id (RBAC scope)."
   value       = module.storage.storage_account_id
@@ -244,11 +189,6 @@ output "kubernetes_worker_private_ip" {
 output "kubernetes_nodes_nsg_id" {
   description = "K8s 노드(VM) NIC에 부착한 NSG 리소스 id."
   value       = module.kubernetes_vms.network_security_group_id
-}
-
-output "github_actions_acr_push_role_assignment_id" {
-  description = "GitHub Actions OIDC SP에 부여한 AcrPush 역할 할당 id. github_actions_oidc_application_client_id 미설정 시 null."
-  value       = try(azurerm_role_assignment.github_actions_acr_push[0].id, null)
 }
 
 output "cloudflare_api_record_hostname" {
