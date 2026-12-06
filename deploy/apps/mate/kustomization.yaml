@@ -13,6 +13,7 @@ resources:
 - ingress.yaml
 - deployment-pdf.yaml
 - service-pdf.yaml
+- redis.yaml
 images:
 - name: kusitmsmateacr.azurecr.io/mate
   newTag: gha-109
