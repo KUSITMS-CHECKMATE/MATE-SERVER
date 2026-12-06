@@ -10,10 +10,10 @@ on:
 
 permissions:
   contents: write
-  id-token: write
+  packages: write
 
 env:
-  ACR_NAME: kusitmsmateacr
+  REGISTRY: ghcr.io/kusitms-checkmate
   KUSTOMIZATION: deploy/apps/mate/kustomization.yaml
 
 jobs:
@@ -43,8 +43,8 @@ jobs:
               found && /newTag:/ { print $2; exit }
             ' "$KUSTOMIZATION"
           }
-          MATE_TAG="$(read_tag "${ACR_NAME}.azurecr.io/mate")"
-          PDF_TAG="$(read_tag "${ACR_NAME}.azurecr.io/mate-pdf")"
+          MATE_TAG="$(read_tag "${REGISTRY}/mate")"
+          PDF_TAG="$(read_tag "${REGISTRY}/mate-pdf")"
           if [ -z "$MATE_TAG" ] || [ -z "$PDF_TAG" ]; then
             echo "::error::${KUSTOMIZATION}에서 이미지 태그를 찾지 못했습니다. (mate=${MATE_TAG}, mate-pdf=${PDF_TAG})"
             exit 1
@@ -53,20 +53,19 @@ jobs:
           echo "pdf=${PDF_TAG}" >> "$GITHUB_OUTPUT"
           echo "mate: ${MATE_TAG}, mate-pdf: ${PDF_TAG}"
 
-      - name: Azure login (OIDC)
-        uses: azure/login@v2
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
       - name: Tag images with release version
         run: |
-          az acr login --name "$ACR_NAME"
-          REG="${ACR_NAME}.azurecr.io"
+          REG="${REGISTRY}"
           # 이미지를 다시 빌드하지 않고, 운영 중인 이미지 매니페스트에 버전 태그만 추가한다.
           docker buildx imagetools create -t "${REG}/mate:${GITHUB_REF_NAME}" "${REG}/mate:${{ steps.images.outputs.mate }}"
           docker buildx imagetools create -t "${REG}/mate-pdf:${GITHUB_REF_NAME}" "${REG}/mate-pdf:${{ steps.images.outputs.pdf }}"

@@ -22,11 +22,9 @@ spec:
       labels:
         app: mate-bot
     spec:
-      imagePullSecrets:
-        - name: acr-pull
       containers:
         - name: mate-bot
-          image: kusitmsmateacr.azurecr.io/mate
+          image: ghcr.io/kusitms-checkmate/mate
           imagePullPolicy: Always
           ports:
             - name: http
