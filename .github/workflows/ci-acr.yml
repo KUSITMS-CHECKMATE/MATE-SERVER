@@ -1,4 +1,4 @@
-name: CI - build and push to ACR
+name: CI - build and push to GHCR
 
 # 배포 브랜치에 push될 때만 이미지를 빌드·푸시하고 kustomization 이미지 태그를 커밋한다.
 # PR 테스트는 ci-test.yml이 담당한다.
@@ -6,6 +6,17 @@ name: CI - build and push to ACR
 on:
   push:
     branches: [main]
+  # 수동 실행: 변경 경로와 관계없이 이미지를 다시 빌드 (예: 멀티 아키텍처 전환 직후 운영 태그 재생성)
+  workflow_dispatch:
+    inputs:
+      build_mate:
+        description: "mate 이미지 빌드"
+        type: boolean
+        default: true
+      build_pdf:
+        description: "mate-pdf 이미지 빌드"
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,8 +27,11 @@ permissions:
 
 env:
   JAVA_VERSION: "21"
-  ACR_LOGIN_NAME_FALLBACK: kusitmsmateacr
+  # 이미지 레지스트리: GHCR(공개 패키지). 2026-12 ACR Basic에서 전환(비용 절감).
+  REGISTRY: ghcr.io/kusitms-checkmate
   IMAGE_TAG: gha-${{ github.run_number }}
+  # worker 노드가 ARM(B2pls_v2), control 노드가 x86 → 두 아키텍처 이미지를 함께 만든다
+  PLATFORMS: linux/amd64,linux/arm64
 
 jobs:
   changes:
@@ -32,6 +46,7 @@ jobs:
           fetch-depth: 0
 
       - name: Detect changed paths
+        if: github.event_name == 'push'
         uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -45,26 +60,18 @@ jobs:
 
   mate:
     needs: changes
-    if: needs.changes.outputs.mate == 'true'
+    if: >
+      needs.changes.outputs.mate == 'true' ||
+      (github.event_name == 'workflow_dispatch' && inputs.build_mate)
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
+      packages: write
     env:
       IMAGE_REPOSITORY: mate
     steps:
       - name: Checkout
         uses: actions/checkout@v5
-
-      - name: Resolve ACR login server
-        id: acr
-        env:
-          ACR_LOGIN_NAME_OVERRIDE: ${{ vars.ACR_LOGIN_NAME }}
-        run: |
-          NAME="${ACR_LOGIN_NAME_OVERRIDE}"
-          if [ -z "$NAME" ]; then NAME="${ACR_LOGIN_NAME_FALLBACK}"; fi
-          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
-          echo "login_server=${NAME}.azurecr.io" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK
         uses: actions/setup-java@v4
@@ -76,74 +83,75 @@ jobs:
       - name: Run tests & bootJar
         run: chmod +x gradlew && ./gradlew test bootJar --no-daemon --stacktrace
 
+      - name: Set up QEMU (arm64 빌드)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build mate image
-        id: meta
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push mate (amd64 + arm64)
         run: |
-          REG="${{ steps.acr.outputs.login_server }}"
-          IMG="${REG}/${IMAGE_REPOSITORY}"
+          IMG="${REGISTRY}/${IMAGE_REPOSITORY}"
           SHORT_SHA="$(echo '${{ github.sha }}' | cut -c1-12)"
-          echo "image=${IMG}" >> "$GITHUB_OUTPUT"
-          echo "digest_tag=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-          docker build \
+          # bootJar는 위 단계에서 러너가 만들고, 이미지는 jar 복사만 하므로 QEMU 빌드도 짧다
+          docker buildx build \
+            --platform "${PLATFORMS}" \
             -t "${IMG}:${SHORT_SHA}" \
             -t "${IMG}:${{ env.IMAGE_TAG }}" \
+            --push \
             .
-
-      - name: Azure login (OIDC)
-        if: github.event_name == 'push'
-        uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Log in to ACR and push mate
-        if: github.event_name == 'push'
-        run: |
-          az acr login --name '${{ steps.acr.outputs.name }}'
-          docker push "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.digest_tag }}"
-          docker push "${{ steps.meta.outputs.image }}:${{ env.IMAGE_TAG }}"
-          printf 'Pushed %s (%s variants)\n' "${{ steps.meta.outputs.image }}" "${{ steps.meta.outputs.digest_tag }} ${{ env.IMAGE_TAG }}"
+          printf 'Pushed %s (%s) for %s\n' "${IMG}" "${SHORT_SHA} ${{ env.IMAGE_TAG }}" "${PLATFORMS}"
 
   pdf:
     needs: changes
-    if: needs.changes.outputs.pdf == 'true'
+    if: >
+      needs.changes.outputs.pdf == 'true' ||
+      (github.event_name == 'workflow_dispatch' && inputs.build_pdf)
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Build mate-pdf image
-        run: |
-          docker build \
-            -t kusitmsmateacr.azurecr.io/mate-pdf:${{ env.IMAGE_TAG }} \
-            ./pdf-server
-
-      - name: Azure login (OIDC)
-        if: github.event_name == 'push'
-        uses: azure/login@v2
+      - name: Set up QEMU (arm64 빌드)
+        uses: docker/setup-qemu-action@v3
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          platforms: arm64
 
-      - name: Log in to ACR and push mate-pdf
-        if: github.event_name == 'push'
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push mate-pdf (amd64 + arm64)
         run: |
-          az acr login --name kusitmsmateacr
-          docker push kusitmsmateacr.azurecr.io/mate-pdf:${{ env.IMAGE_TAG }}
+          docker buildx build \
+            --platform "${PLATFORMS}" \
+            -t "${REGISTRY}/mate-pdf:${{ env.IMAGE_TAG }}" \
+            --push \
+            ./pdf-server
 
   update-kustomization:
     needs: [changes, mate, pdf]
     if: >
       always() &&
-      github.event_name == 'push' &&
+      github.ref_name == 'main' &&
       github.actor != 'github-actions[bot]' &&
       (needs.mate.result == 'success' || needs.pdf.result == 'success')
     runs-on: ubuntu-latest
@@ -170,11 +178,11 @@ jobs:
 
           UPDATED=()
           if [ "$MATE_BUILT" = "true" ]; then
-            kustomize edit set image kusitmsmateacr.azurecr.io/mate:${IMAGE_TAG}
+            kustomize edit set image ${REGISTRY}/mate:${IMAGE_TAG}
             UPDATED+=("mate")
           fi
           if [ "$PDF_BUILT" = "true" ]; then
-            kustomize edit set image kusitmsmateacr.azurecr.io/mate-pdf:${IMAGE_TAG}
+            kustomize edit set image ${REGISTRY}/mate-pdf:${IMAGE_TAG}
             UPDATED+=("mate-pdf")
           fi
           cd -

@@ -15,7 +15,7 @@ resources:
 - service-pdf.yaml
 - redis.yaml
 images:
-- name: kusitmsmateacr.azurecr.io/mate
+- name: ghcr.io/kusitms-checkmate/mate
   newTag: gha-110
-- name: kusitmsmateacr.azurecr.io/mate-pdf
+- name: ghcr.io/kusitms-checkmate/mate-pdf
   newTag: gha-104

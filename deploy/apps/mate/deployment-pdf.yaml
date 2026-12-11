@@ -15,11 +15,9 @@ spec:
       labels:
         app: mate-pdf
     spec:
-      imagePullSecrets:
-        - name: acr-pull
       containers:
         - name: mate-pdf
-          image: kusitmsmateacr.azurecr.io/mate-pdf
+          image: ghcr.io/kusitms-checkmate/mate-pdf
           imagePullPolicy: Always
           ports:
             - name: http

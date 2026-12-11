@@ -1,4 +1,4 @@
-# ACR: kubelet이 이미지 pull — 클러스터에 docker-registry Secret 필요
+# 이미지: GHCR 공개 패키지 — imagePullSecrets 불필요
 # 앱 env: External Secrets가 KV → Secret(mate-app-secrets) 동기화 후 envFrom으로 주입
 # mTLS PEM: KV → Secret(mate-mtls-certs) → 볼륨 마운트, 경로는 Spring ssl.bundle.pem.toss 와 맞춤
 apiVersion: apps/v1
@@ -30,11 +30,9 @@ spec:
                 matchLabels:
                   app: mate
               topologyKey: kubernetes.io/hostname
-      imagePullSecrets:
-        - name: acr-pull
       containers:
         - name: mate
-          image: kusitmsmateacr.azurecr.io/mate
+          image: ghcr.io/kusitms-checkmate/mate
           imagePullPolicy: Always
           ports:
             - name: http
