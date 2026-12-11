@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 3단계: Terraform으로 Azure Redis·ACR·control 공인 IP 삭제 (비용이 실제로 줄어드는 단계)
+# 3단계: Terraform으로 Azure Redis·ACR 삭제 (비용이 실제로 줄어드는 단계)
 #
 # 사전 조건
 #   - 1·2단계 완료 후 며칠 정상 운영 확인 (삭제 후에는 되돌리기 불가)
@@ -35,11 +35,8 @@ allowed_delete = [
     r"^module\.container_registry\.",
     r"^module\.identity_role_assignments\.azurerm_role_assignment\.acr_pull",
     r"^azurerm_role_assignment\.github_actions_acr_push",
-    r"^module\.kubernetes_vms\.azurerm_public_ip\.control$",
 ]
-allowed_update = [
-    r"^module\.kubernetes_vms\.azurerm_network_interface\.control$",
-]
+allowed_update = []
 tag_only_ok = [r"^module\.keyvault\.azurerm_key_vault_secret\.app"]  # 포털에서 붙은 태그 drift
 bad = []
 for rc in plan.get("resource_changes", []):
@@ -66,8 +63,6 @@ print("검사 통과")
 
 [ "${1:-}" = plan-only ] && { log "plan-only: 적용하지 않음 ($PLAN)"; exit 0; }
 
-BST=$(az network bastion show -g "$RG" -n mate-vnet-bastion --query provisioningState -o tsv 2>/dev/null || echo 없음)
-[ "$BST" = "Succeeded" ] || warn "Bastion 상태 $BST: 공인 IP 삭제 후 SSH 불가. 접속은 Run Command(_common.sh의 kube)로만 가능"
 confirm "위 리소스를 삭제(되돌리기 불가)."
 terraform apply -input=false "$PLAN"
 log "완료. 다음 날부터 비용 확인: ./04-cost-check.sh"

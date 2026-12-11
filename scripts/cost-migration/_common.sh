@@ -23,7 +23,7 @@ confirm() {
   [ "$ans" = "yes" ] || die "취소"
 }
 
-# control 노드에서 kubectl 실행 (SSH·공인 IP 없이 Azure VM Run Command 사용)
+# control 노드에서 kubectl 실행 (SSH 없이 Azure VM Run Command 사용)
 # 사용: kube 'get pods -n mate'   또는   kube_script "<여러 줄 셸 스크립트>"
 kube_script() {
   local script="export KUBECONFIG=/etc/kubernetes/admin.conf

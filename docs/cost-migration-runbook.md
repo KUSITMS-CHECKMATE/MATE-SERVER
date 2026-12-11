@@ -1,16 +1,16 @@
 # Azure 비용 절감 마이그레이션 런북 (2026-12)
 
 ## 개요
-- 목표: 월 약 21만 원(2026-09~11 실측) → 약 16.7만 원
-- 대상: Azure Cache for Redis(+Private Endpoint·DNS 존), ACR Basic, control 노드 공인 IP
-- 유지: VM 2대, mate 2 replica, PostgreSQL(현재 무료 혜택으로 청구 0원)
-- 스크립트: `scripts/cost-migration/` (로컬 Mac에서 실행, 클러스터 명령은 Azure VM Run Command로 control 노드에서 실행 → SSH 불필요)
+- 목표: 월 약 21만 원(2026-09~11 실측) → 약 17.2만 원(월 약 3.8만 원 절감)
+- 대상: Azure Cache for Redis(+Private Endpoint·DNS 존), ACR Basic
+- 유지: VM 2대, mate 2 replica, control 노드 공인 IP(SSH 접속용), PostgreSQL(현재 무료 혜택으로 청구 0원)
+- 스크립트: `scripts/cost-migration/` (로컬 Mac에서 실행, 클러스터 명령은 Azure VM Run Command로 control 노드에서 실행)
 
 | 항목 | 월 비용(실측) | 대체 | 브랜치 |
 |---|---|---|---|
 | Azure Redis C0 + PE + DNS 존 | 약 31,400원 | 클러스터 내부 Redis(StatefulSet, AOF) | `chore/redis-in-cluster` |
 | ACR Basic | 약 6,700원 | GHCR 공개 패키지 | `chore/ghcr-registry` |
-| control 공인 IP | 약 4,800원 | Bastion 또는 Run Command 접속 | `chore/terraform-cost-cleanup` |
+| Terraform 정리 | - | 위 두 리소스 삭제 | `chore/terraform-cost-cleanup` |
 
 ## 전체 순서
 | 단계 | 작업 | 서비스 영향 | 되돌리기 |
@@ -19,24 +19,17 @@
 | 1 | Redis 전환 + 토큰 복사 | mate·mate-bot 순차 재시작 | Azure Redis 삭제 전까지 가능 |
 | 2 | 이미지 GHCR 복사 → 매니페스트 전환 | mate·mate-pdf 재배포 | ACR 삭제 전까지 가능 |
 | 3 | 1·2 이후 3일 이상 정상 운영 확인 | 없음 | - |
-| 4 | Terraform 적용(Azure 리소스 삭제) | 없음(공인 IP 제거로 SSH 경로만 변경) | 불가(삭제) |
+| 4 | Terraform 적용(Azure 리소스 삭제) | 없음 | 불가(삭제) |
 | 5 | 다음 날부터 비용 확인 | 없음 | - |
 
 ## 0단계: 사전 점검
 ```bash
 ./scripts/cost-migration/00-precheck.sh
 ```
-- 점검 항목: az 로그인, Key Vault 권한, Run Command로 kubectl 실행, Bastion 상태, Azure Redis 사용량, 외부 송신 IP, 로컬 도구, 브랜치
-- 2026-12-11 점검 결과: 통과 14, 실패 2
-
-| 실패 항목 | 조치 |
-|---|---|
-| Bastion `Failed` 상태 | 4단계 전 결정: Bastion 재생성(Developer SKU, 무료) 또는 Run Command만으로 운영 |
-| gh 토큰 `write:packages` 없음 | `gh auth switch`로 조직 권한 계정 선택 → `gh auth refresh -s write:packages,read:packages` |
-
+- 점검 항목: az 로그인, Key Vault 권한, Run Command로 kubectl 실행, Azure Redis 사용량, 로컬 도구, 브랜치
+- 사전 조치: gh 계정 `rossenzii`(조직 admin) 사용, 토큰에 `write:packages` 추가 → `gh auth refresh -h github.com -s write:packages,read:packages`
 - 추가 확인(수동)
-  - Toss 등 외부 API의 IP 허용 목록 여부: 공인 IP 제거 후 control 노드 송신 IP가 ingress IP(`20.212.32.21`)로 통일. worker 노드는 이미 이 IP 사용 중
-  - 팀 공지: 1단계 재시작 시각, 4단계 이후 SSH 경로 변경
+  - 팀 공지: 1단계 재시작 시각
   - 로컬 Terraform state 백업 위치: `~/.mate-cost-migration/`(스크립트가 자동 백업)
 
 ## 1단계: Redis 전환
@@ -75,7 +68,7 @@
 - 후속: 클러스터 `acr-pull` Secret 삭제, GitHub Secrets `AZURE_*` 정리
 
 ## 4단계: Terraform 적용
-- 대상: Azure Redis·Private Endpoint·DNS 존·존 링크, ACR, AcrPull·AcrPush 역할, control 공인 IP(총 8개 삭제) + control NIC 변경
+- 대상: Azure Redis·Private Endpoint·DNS 존·존 링크, ACR, AcrPull·AcrPush 역할(총 7개 삭제)
 - 실행 위치: 원래 체크아웃(로컬 `terraform.tfstate`가 있는 곳)에서 `chore/terraform-cost-cleanup` 체크아웃 후
 
 ```bash
@@ -88,18 +81,16 @@ export CLOUDFLARE_API_TOKEN='<토큰>'
   - tfstate 자동 백업
   - 허용 목록 밖의 변경(특히 Postgres) 발견 시 중단
   - Key Vault 시크릿 태그 drift(`db-password`의 `file-encoding` 태그)는 허용
-- 적용 후 control 노드 접속
-  - Bastion 정상: Azure 포털 → VM → 연결 → Bastion
-  - Bastion 미복구: `scripts/cost-migration/_common.sh`의 `kube` 함수(Run Command) 사용
 
 ## 5단계: 비용 확인
 ```bash
 ./scripts/cost-migration/04-cost-check.sh 7   # 최근 7일 리소스별 비용, 30일 환산
 ```
 - Cost Management 반영까지 1~2일 지연
-- 기대: Redis·PE·DNS 존·ACR·control 공인 IP 항목 0원, 30일 환산 약 16.7만 원
+- 기대: Redis·PE·DNS 존·ACR 항목 0원, 30일 환산 약 17.2만 원
 
 ## 범위 밖 후속 검토
 - control VM Intel → AMD(B2as_v2, 동일 8GB): 월 약 -1.1만 원, 재시작 수 분
+- control 공인 IP 제거(월 약 -4,800원): SSH 접속 유지를 위해 보류. Bastion 리소스는 `Failed` 상태(원인 미확인, 미사용)
 - PostgreSQL 무료 혜택 종료 시 월 2~3만 원 추가 가능
 - `terraform.tfvars` 공개 저장소 커밋 상태 점검

@@ -20,11 +20,7 @@ AGENT=$(az vm get-instance-view -g "$RG" -n "$CONTROL_VM" --query "instanceView.
 NODES=$(kube 'get nodes --no-headers' 2>/dev/null || true)
 [ -n "$NODES" ] && pass "Run Command로 kubectl 실행 가능" && echo "$NODES" | sed 's/^/      /' || fail "Run Command로 kubectl 실행 실패"
 
-log "4. Bastion (control 공인 IP 제거 후 SSH 경로)"
-BST=$(az network bastion show -g "$RG" -n mate-vnet-bastion --query provisioningState -o tsv 2>/dev/null || echo 없음)
-[ "$BST" = "Succeeded" ] && pass "Bastion 정상" || fail "Bastion 상태 $BST → 공인 IP 제거 전 복구 또는 Run Command만으로 운영할지 결정 필요"
-
-log "5. Azure Redis 사용량 (새 Redis maxmemory 128MB 대비)"
+log "4. Azure Redis 사용량 (새 Redis maxmemory 128MB 대비)"
 RID=$(az redis show -g "$RG" -n "$AZ_REDIS_NAME" --query id -o tsv 2>/dev/null || true)
 if [ -n "$RID" ]; then
   MAXB=$(az monitor metrics list --resource "$RID" --metric usedmemory --interval PT1H --offset 7d --aggregation Maximum \
@@ -35,21 +31,14 @@ else
   warn "Azure Redis 없음(이미 삭제?)"
 fi
 
-log "6. 외부로 나가는 IP (Toss 등 IP 허용 목록 확인용)"
-CIP=$(az network public-ip show -g "$RG" -n mate-k8s-control-pip --query ipAddress -o tsv 2>/dev/null || echo 없음)
-IIP=$(az network public-ip show -g "$RG" -n mate-k8s-control-ingress-pip --query ipAddress -o tsv 2>/dev/null || echo 없음)
-echo "      control 공인 IP: $CIP  (제거 예정)"
-echo "      ingress 공인 IP: $IIP  (제거 후 control·worker 모두 이 IP로 나감)"
-warn "외부 API(Toss 등)에 IP 허용 목록이 있으면 ingress IP 등록 여부를 직접 확인"
-
-log "7. 로컬 도구"
+log "5. 로컬 도구"
 for c in docker gh terraform python3; do command -v $c >/dev/null && pass "$c" || fail "$c 없음"; done
 docker buildx version >/dev/null 2>&1 && pass "docker buildx" || fail "docker buildx 없음"
 GH_USER=$(gh api user --jq .login 2>/dev/null || true)
 echo "      gh 활성 계정: ${GH_USER:-없음} (KUSITMS-CHECKMATE 쓰기·패키지 권한 있는 계정이어야 함)"
 gh auth status 2>&1 | grep -q "write:packages" && pass "gh 토큰 write:packages" || fail "gh 토큰에 write:packages 없음 → gh auth refresh -s write:packages,read:packages"
 
-log "8. 작업 브랜치"
+log "6. 작업 브랜치"
 for b in chore/redis-in-cluster chore/ghcr-registry chore/terraform-cost-cleanup; do
   git -C "$REPO_ROOT" rev-parse --verify -q "$b" >/dev/null && pass "$b" || fail "$b 없음"
 done
