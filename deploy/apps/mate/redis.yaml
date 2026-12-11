@@ -36,11 +36,11 @@ spec:
     spec:
       affinity:
         nodeAffinity:
-          # worker 노드는 메모리 여유가 적어(최소 ~0.5GB) control 노드를 우선한다
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              preference:
-                matchExpressions:
+          # control 노드에 고정: worker는 메모리 여유가 적고(최소 ~0.5GB) VM 교체(ARM 전환 등) 시
+          # local-path 볼륨이 함께 사라지므로 토큰 데이터를 둘 수 없다
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
                   - key: node-role.kubernetes.io/control-plane
                     operator: Exists
       containers:
