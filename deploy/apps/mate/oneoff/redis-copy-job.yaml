@@ -1,0 +1,104 @@
+# 일회성: Azure Cache for Redis → 클러스터 내부 Redis로 로그인 토큰(auth:*) 복사.
+# kustomization.yaml에 넣지 않는다(ArgoCD가 자동 실행하지 않도록). 사람이 직접 한 번 실행한다.
+#
+# 실행 시점: Key Vault redis-host/port/ssl 전환 + mate·mate-bot 재시작 "직후".
+#   kubectl -n mate apply -f deploy/apps/mate/oneoff/redis-copy-job.yaml
+#   kubectl -n mate logs -f job/redis-copy-from-azure
+#   kubectl -n mate delete -f deploy/apps/mate/oneoff/redis-copy-job.yaml
+#
+# - 키마다 DUMP + PTTL → RESTORE. 남은 만료 시간을 그대로 유지한다.
+# - 새 Redis에 이미 있는 키(전환 후 새로 발급된 토큰)는 덮어쓰지 않는다.
+# - ShedLock 락 등 auth:* 이외의 키는 복사하지 않는다(짧게 쓰고 버리는 값).
+# - 비밀번호: 새 Redis가 기존 redis-password 값을 그대로 쓰므로 양쪽 모두 REDIS_PASSWORD 하나로 접속한다.
+# - DRY_RUN=true 로 바꾸면 복사하지 않고 개수만 센다.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-copy-script
+  namespace: mate
+data:
+  redis_copy.py: |
+    import os
+    import redis
+
+    pw = os.environ["REDIS_PASSWORD"]
+    src = redis.Redis(host=os.environ["SRC_HOST"], port=int(os.environ["SRC_PORT"]),
+                      password=pw, ssl=os.environ.get("SRC_SSL", "true") == "true",
+                      socket_timeout=10)
+    dst = redis.Redis(host=os.environ["DST_HOST"], port=int(os.environ["DST_PORT"]),
+                      password=pw, socket_timeout=10)
+    pattern = os.environ.get("PATTERN", "auth:*")
+    dry = os.environ.get("DRY_RUN", "false").lower() == "true"
+
+    src.ping(); dst.ping()
+    copied = exists = expired = 0
+    for key in src.scan_iter(match=pattern, count=500):
+        ttl = src.pttl(key)
+        if ttl == -2:            # 사이에 만료됨
+            expired += 1
+            continue
+        if dry:
+            copied += 1
+            continue
+        payload = src.dump(key)
+        if payload is None:
+            expired += 1
+            continue
+        try:
+            dst.restore(key, ttl if ttl > 0 else 0, payload)  # REPLACE 없음
+            copied += 1
+        except redis.ResponseError as e:
+            if "BUSYKEY" in str(e):
+                exists += 1
+            else:
+                raise
+    print("pattern={} dry_run={} copied={} skipped_existing={} expired={}".format(
+        pattern, dry, copied, exists, expired))
+    print("dst dbsize={}".format(dst.dbsize()))
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: redis-copy-from-azure
+  namespace: mate
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: copy
+          image: python:3.12-alpine
+          command: ["sh", "-c", "pip install --quiet --no-cache-dir 'redis==5.2.1' && python /scripts/redis_copy.py"]
+          env:
+            - name: SRC_HOST
+              value: kusitms-mate-redis.redis.cache.windows.net
+            - name: SRC_PORT
+              value: "6380"
+            - name: DST_HOST
+              value: redis.mate.svc.cluster.local
+            - name: DST_PORT
+              value: "6379"
+            - name: PATTERN
+              value: "auth:*"
+            - name: DRY_RUN
+              value: "false"
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mate-app-secrets
+                  key: REDIS_PASSWORD
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+      volumes:
+        - name: script
+          configMap:
+            name: redis-copy-script
