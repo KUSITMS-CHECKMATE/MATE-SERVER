@@ -35,7 +35,7 @@ kubernetes_vm_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHCcRTcz5A5n
 kubernetes_control_vm_name   = "mate-k8s-control"
 kubernetes_worker_vm_name    = "mate-k8s-worker"
 
-kubernetes_control_vm_size = "Standard_B2s_v2"
+kubernetes_control_vm_size = "Standard_B2as_v2" # AMD, 2 vCPU·8GB (2026-12 Intel B2s_v2에서 전환, 월 약 -1.1만 원)
 kubernetes_worker_vm_size  = "Standard_B2ls_v2"
 
 # NSG: SSH(22) — 출발지 Any (*). 보안상 이후 수정
