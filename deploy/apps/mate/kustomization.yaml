@@ -16,6 +16,6 @@ resources:
 - redis.yaml
 images:
 - name: kusitmsmateacr.azurecr.io/mate
-  newTag: gha-109
+  newTag: gha-110
 - name: kusitmsmateacr.azurecr.io/mate-pdf
   newTag: gha-104
