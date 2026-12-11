@@ -8,7 +8,3 @@ output "storage_blob_data_contributor_assignment_id" {
   value       = try(azurerm_role_assignment.storage_blob_data_contributor[0].id, null)
 }
 
-output "acr_pull_assignment_id" {
-  description = "Role assignment id for AcrPull (if created)"
-  value       = try(azurerm_role_assignment.acr_pull[0].id, null)
-}

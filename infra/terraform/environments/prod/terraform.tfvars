@@ -24,13 +24,6 @@ postgres_backup_retention_days = 7
 storage_account_name   = "matestoragedev"
 storage_container_name = "mate-images"
 
-# ACR 이름은 Azure 전역에서 유일하도록
-acr_name = "kusitmsmateacr"
-acr_sku  = "Basic"
-
-# GitHub Actions OIDC 앱(AZURE_CLIENT_ID) — 설정 시 ACR에 AcrPush 자동 부여
-github_actions_oidc_application_client_id = "1ad1fd94-9112-48ae-a8ee-e229f355d51c"
-
 # Key Vault 이름
 key_vault_name = "kusitms-mate-keyvault"
 
@@ -42,8 +35,9 @@ kubernetes_vm_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHCcRTcz5A5n
 kubernetes_control_vm_name   = "mate-k8s-control"
 kubernetes_worker_vm_name    = "mate-k8s-worker"
 
-kubernetes_control_vm_size = "Standard_B2s_v2"
-kubernetes_worker_vm_size  = "Standard_B2ls_v2"
+kubernetes_control_vm_size  = "Standard_B2as_v2"  # AMD, 2 vCPU·8GB (2026-12 Intel B2s_v2에서 전환, 월 약 -1.1만 원)
+kubernetes_worker_vm_size   = "Standard_B2pls_v2" # ARM, 2 vCPU·4GB (2026-12 x86 B2ls_v2에서 전환, 월 약 -1.0만 원)
+kubernetes_worker_image_sku = "22_04-lts-arm64"
 
 # NSG: SSH(22) — 출발지 Any (*). 보안상 이후 수정
 kubernetes_ssh_allow_source_address_prefixes = ["*"]

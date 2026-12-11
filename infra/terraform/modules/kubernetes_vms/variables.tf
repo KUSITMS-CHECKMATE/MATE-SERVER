@@ -70,6 +70,12 @@ variable "worker_vm_size" {
   default     = "Standard_B2ls_v2"
 }
 
+variable "worker_image_sku" {
+  description = "Worker OS 이미지 SKU (Canonical jammy). ARM VM(B*p*_v2)은 22_04-lts-arm64. 이미지 변경은 ignore_changes 대상이라 terraform apply -replace로만 반영된다."
+  type        = string
+  default     = "22_04-lts-gen2"
+}
+
 variable "ssh_allow_source_address_prefixes" {
   description = "SSH(22) 인바운드 허용 출발지"
   type        = list(string)

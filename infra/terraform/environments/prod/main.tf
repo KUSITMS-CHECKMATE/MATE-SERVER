@@ -55,33 +55,6 @@ module "storage" {
   ]
 }
 
-module "container_registry" {
-  source = "../../modules/container_registry"
-
-  resource_group_name = module.resource_group.name
-  location            = var.location
-  acr_name            = var.acr_name
-  acr_sku             = var.acr_sku
-  admin_enabled       = var.acr_admin_enabled
-}
-
-module "redis" {
-  source = "../../modules/redis"
-
-  resource_group_name = module.resource_group.name
-  location            = var.location
-  redis_cache_name    = var.redis_cache_name
-
-  virtual_network_id         = module.networking.vnet_id
-  private_endpoint_subnet_id = module.networking.app_subnet_id
-  private_dns_zone_name      = var.redis_private_dns_zone_name
-  private_dns_zone_link_name = var.redis_private_dns_zone_link_name
-  capacity                   = var.redis_capacity
-  family                     = var.redis_family
-  sku_name                   = var.redis_sku_name
-  minimum_tls_version        = var.redis_minimum_tls_version
-}
-
 module "keyvault" {
   source = "../../modules/keyvault"
 
@@ -89,15 +62,8 @@ module "keyvault" {
   location                 = var.location
   key_vault_name           = var.key_vault_name
   placeholder_secret_value = var.key_vault_placeholder_secret_value
-  secret_initial_values = merge(
-    var.key_vault_secret_initial_values,
-    {
-      "redis-host"        = module.redis.hostname
-      "redis-port"        = tostring(module.redis.ssl_port)
-      "redis-password"    = module.redis.primary_access_key
-      "redis-ssl-enabled" = "true"
-    }
-  )
+  # redis-* 값은 클러스터 내부 Redis(deploy/apps/mate/redis.yaml) 기준으로 Key Vault에서 직접 관리한다
+  secret_initial_values   = var.key_vault_secret_initial_values
   deployer_object_id      = var.key_vault_deployer_object_id
   deployer_principal_type = var.key_vault_deployer_principal_type
 }
@@ -119,8 +85,6 @@ module "identity_role_assignments" {
 
   assign_key_vault_secrets_user        = var.app_identity_assign_key_vault_secrets_user
   assign_storage_blob_data_contributor = var.app_identity_assign_storage_blob_data_contributor
-  acr_id                               = module.container_registry.id
-  assign_acr_pull                      = var.app_identity_assign_acr_pull
 }
 
 module "kubernetes_vms" {
@@ -140,6 +104,7 @@ module "kubernetes_vms" {
   nodeport_allow_source_address_prefixes       = var.kubernetes_nodeport_allow_source_address_prefixes
   ingress_lb_allow_source_address_prefixes     = var.kubernetes_ingress_lb_allow_source_address_prefixes
 
-  control_vm_size = var.kubernetes_control_vm_size
-  worker_vm_size  = var.kubernetes_worker_vm_size
+  control_vm_size  = var.kubernetes_control_vm_size
+  worker_vm_size   = var.kubernetes_worker_vm_size
+  worker_image_sku = var.kubernetes_worker_image_sku
 }
