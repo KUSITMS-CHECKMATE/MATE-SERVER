@@ -34,3 +34,54 @@ $1"
     | sed -e '/^Enable succeeded:/d' -e '/^\[stdout\]$/d' -e '/^\[stderr\]$/d' -e '/^$/d'
 }
 kube() { kube_script "kubectl $*"; }
+
+# Terraform 단계 실행: state 백업 → plan(-target 등) → tf_guard.py 검사 → 확인 → apply
+# 사용: tf_stage "<설명>" <tf_guard 인자...> -- <terraform plan 인자...>
+#       PLAN_ONLY=1 이면 검사까지만
+TF_DIR="${TF_DIR:-$REPO_ROOT/infra/terraform/environments/prod}"
+tf_stage() {
+  local label="$1"; shift
+  local gargs=() pargs=()
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do gargs+=("$1"); shift; done
+  [ $# -gt 0 ] && shift
+  pargs=("$@")
+  [ -n "${TF_VAR_postgres_admin_password:-}" ] || die "TF_VAR_postgres_admin_password 미설정 (실제 값 필요)"
+  [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "CLOUDFLARE_API_TOKEN 미설정"
+  local ts plan
+  ts=$(date +%Y%m%d-%H%M%S)
+  plan="$STATE_DIR/$ts.tfplan"
+  ( cd "$TF_DIR"
+    cp terraform.tfstate "$STATE_DIR/terraform.tfstate.$ts" && chmod 600 "$STATE_DIR/terraform.tfstate.$ts"
+    log "[$label] tfstate 백업: $STATE_DIR/terraform.tfstate.$ts"
+    terraform init -input=false >/dev/null
+    terraform plan -input=false -no-color -out="$plan" "${pargs[@]}" | grep -E '^  # |^Plan:|^No changes' || true
+    log "[$label] 변경 검사"
+    terraform show -json "$plan" | python3 "$(dirname "${BASH_SOURCE[0]}")/tf_guard.py" "${gargs[@]}"
+  ) || die "[$label] 검사 실패: 적용하지 않음"
+  if [ "${PLAN_ONLY:-0}" = 1 ]; then log "[$label] PLAN_ONLY: 적용하지 않음"; return 0; fi
+  confirm "[$label] 위 변경을 적용."
+  ( cd "$TF_DIR" && terraform apply -input=false "$plan" )
+}
+
+# 리전 vCPU 할당량 여유 확인: quota_free <family 이름> → 남은 vCPU 출력
+quota_free() {
+  az vm list-usage -l "${LOCATION:-southeastasia}" -o json 2>/dev/null | python3 -c "
+import sys, json
+for u in json.load(sys.stdin):
+    if u['name']['value'] == '$1':
+        print(int(u['limit']) - int(u['currentValue'])); break
+else:
+    print(0)"
+}
+
+# control 노드에 kubectl 명령을 보내 조건이 맞을 때까지 대기
+wait_node_ready() {
+  local node="$1"
+  for _ in $(seq 1 40); do
+    if kube "get node $node --no-headers" 2>/dev/null | grep -q " Ready"; then
+      log "노드 $node Ready"; return 0
+    fi
+    sleep 15
+  done
+  die "노드 $node 가 10분 안에 Ready가 되지 않음"
+}
