@@ -104,6 +104,7 @@ module "kubernetes_vms" {
   nodeport_allow_source_address_prefixes       = var.kubernetes_nodeport_allow_source_address_prefixes
   ingress_lb_allow_source_address_prefixes     = var.kubernetes_ingress_lb_allow_source_address_prefixes
 
-  control_vm_size = var.kubernetes_control_vm_size
-  worker_vm_size  = var.kubernetes_worker_vm_size
+  control_vm_size  = var.kubernetes_control_vm_size
+  worker_vm_size   = var.kubernetes_worker_vm_size
+  worker_image_sku = var.kubernetes_worker_image_sku
 }

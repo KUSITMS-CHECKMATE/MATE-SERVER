@@ -183,6 +183,12 @@ variable "kubernetes_worker_vm_size" {
   default     = "Standard_B2ls_v2"
 }
 
+variable "kubernetes_worker_image_sku" {
+  description = "Worker OS 이미지 SKU. ARM VM이면 22_04-lts-arm64 (VM 교체 필요: terraform apply -replace)."
+  type        = string
+  default     = "22_04-lts-gen2"
+}
+
 variable "kubernetes_ssh_allow_source_address_prefixes" {
   description = "K8s 노드 NSG: SSH(22) 허용 출발지"
   type        = list(string)
