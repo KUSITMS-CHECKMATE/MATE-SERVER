@@ -217,6 +217,18 @@ kubectl get pod -A -o wide --field-selector spec.nodeName=mate-k8s-control
 - 확인: control 사용 메모리 3.0GB 이하(Grafana Cloud `node_memory_*`), ArgoCD 동기화, 로그인(redis), ingress 응답
 - 되돌리기: `kubectl taint nodes mate-k8s-control node-role.kubernetes.io/control-plane:NoSchedule-`
 
+### P4. control VM 4GB 축소 (5~10분 일부 중단)
+- `Standard_B2s_v2`(8GB) → `Standard_B2ls_v2`(4GB), 같은 Intel Bsv2 계열(할당량 추가 불필요)
+- worker tfvars는 실제 상태(B2ls_v2, 22_04-lts-gen2)로 복원, ARM 전환은 할당량 보류로 대기
+```bash
+export TF_VAR_postgres_admin_password='실제값' CLOUDFLARE_API_TOKEN='실제값'
+./scripts/cost-migration/07-control-resize.sh
+```
+- 스크립트: etcd 스냅샷 → plan 검사(control `size` 변경 1개만 허용) → 확인 후 적용 → 노드 Ready 대기
+- 중단 범위: apiserver·redis(로그인·토큰 갱신). worker의 mate·ingress는 응답
+- Cloudflare `grafana` 레코드는 Terraform state에 없음 → 남아 있으면 Cloudflare 대시보드에서 수동 삭제
+- 되돌리기: tfvars `kubernetes_control_vm_size = "Standard_B2s_v2"` 후 재실행
+
 ## 범위 밖 후속 검토
 - control 공인 IP 제거(월 약 -4,800원): SSH 접속 유지를 위해 보류. Bastion 리소스는 `Failed` 상태(원인 미확인, 미사용)
 - PostgreSQL 무료 혜택 종료 시 월 2~3만 원 추가 가능
