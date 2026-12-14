@@ -188,6 +188,20 @@ kubectl -n monitoring-cloud top pod 2>/dev/null || true # Metrics API 없으면 
   - 대시보드(mate-application, mate-logs) 가져오기, 알림 규칙 7개 재작성, Discord 연락처(웹훅은 사용자 입력), 테스트 알림 수신
 - 되돌리기: `deploy/argocd/kustomization.yaml`에서 세 앱 제거 후 머지
 
+### P2. 기존 모니터링 제거 (다운타임 없음)
+- 지난 기록 백업: `matestoragedev` 컨테이너 `monitoring-archive`(비공개, Cool)
+  - `prometheus-20261214.tar.gz`(1,080MB), `loki-20261214.tar.gz`(288MB), `grafana-20261214.tar.gz`(21MB)
+  - 열람: 내려받아 로컬 Prometheus(`--storage.tsdb.path`)·Loki로 실행
+- 머지 시 ArgoCD가 `kube-prometheus-stack`, `loki-stack`, `monitoring` 앱과 리소스 삭제
+- 머지 후 수동 정리 (StatefulSet PVC·Retain 시크릿은 자동 삭제되지 않음)
+```bash
+kubectl -n argocd get application kube-prometheus-stack loki-stack monitoring   # NotFound 확인
+kubectl delete namespace monitoring                                               # PVC·남은 시크릿 포함
+kubectl get crd -o name | grep monitoring.coreos.com | xargs -r kubectl delete    # 사용처 없음
+```
+- `grafana` Cloudflare 레코드는 코드에서 제거, Terraform 적용은 P4와 함께
+- 되돌리기: 이 커밋 revert(지난 기록은 백업에서만 복구)
+
 ## 범위 밖 후속 검토
 - control 공인 IP 제거(월 약 -4,800원): SSH 접속 유지를 위해 보류. Bastion 리소스는 `Failed` 상태(원인 미확인, 미사용)
 - PostgreSQL 무료 혜택 종료 시 월 2~3만 원 추가 가능
