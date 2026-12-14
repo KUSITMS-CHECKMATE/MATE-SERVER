@@ -23,6 +23,11 @@ spec:
       labels:
         app: mate
     spec:
+      tolerations:
+        # control 노드에는 NoSchedule taint를 둔다(A안 P3). mate는 노드당 1개라 control에도 떠야 한다
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

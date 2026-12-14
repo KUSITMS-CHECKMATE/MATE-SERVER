@@ -34,6 +34,11 @@ spec:
       labels:
         app: redis
     spec:
+      tolerations:
+        # control 노드에는 NoSchedule taint를 둔다(A안 P3). redis는 control에 고정
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
       affinity:
         nodeAffinity:
           # control 노드에 고정: worker는 메모리 여유가 적고(최소 ~0.5GB) VM 교체(ARM 전환 등) 시

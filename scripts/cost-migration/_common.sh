@@ -56,7 +56,7 @@ tf_stage() {
     terraform init -input=false >/dev/null
     terraform plan -input=false -no-color -out="$plan" "${pargs[@]}" | grep -E '^  # |^Plan:|^No changes' || true
     log "[$label] 변경 검사"
-    terraform show -json "$plan" | python3 "$(dirname "${BASH_SOURCE[0]}")/tf_guard.py" "${gargs[@]}"
+    terraform show -json "$plan" | python3 "$REPO_ROOT/scripts/cost-migration/tf_guard.py" "${gargs[@]}"
   ) || die "[$label] 검사 실패: 적용하지 않음"
   if [ "${PLAN_ONLY:-0}" = 1 ]; then log "[$label] PLAN_ONLY: 적용하지 않음"; return 0; fi
   confirm "[$label] 위 변경을 적용."

@@ -202,6 +202,21 @@ kubectl get crd -o name | grep monitoring.coreos.com | xargs -r kubectl delete  
 - `grafana` Cloudflare 레코드는 코드에서 제거, Terraform 적용은 P4와 함께
 - 되돌리기: 이 커밋 revert(지난 기록은 백업에서만 복구)
 
+### P3. control 노드 비우기 (서비스 중단 없음)
+- 방식: control 노드에 `NoSchedule` taint → toleration 있는 것만 control에 남음
+  - 남는 것: 쿠버네티스 핵심(static pod), DaemonSet(cilium·kube-proxy·alloy), coredns·cilium-operator(기본 toleration), mate 1개·redis(이번 PR toleration)
+  - worker로 이동: ArgoCD 7개, external-secrets 3개, ingress-nginx, local-path-provisioner
+- 순서: 이 PR 머지(toleration 반영) → taint → 이동 대상 재시작
+```bash
+kubectl taint nodes mate-k8s-control node-role.kubernetes.io/control-plane=:NoSchedule
+for ns in argocd external-secrets ingress-nginx local-path-storage; do
+  kubectl -n $ns rollout restart deploy,sts
+done
+kubectl get pod -A -o wide --field-selector spec.nodeName=mate-k8s-control
+```
+- 확인: control 사용 메모리 3.0GB 이하(Grafana Cloud `node_memory_*`), ArgoCD 동기화, 로그인(redis), ingress 응답
+- 되돌리기: `kubectl taint nodes mate-k8s-control node-role.kubernetes.io/control-plane:NoSchedule-`
+
 ## 범위 밖 후속 검토
 - control 공인 IP 제거(월 약 -4,800원): SSH 접속 유지를 위해 보류. Bastion 리소스는 `Failed` 상태(원인 미확인, 미사용)
 - PostgreSQL 무료 혜택 종료 시 월 2~3만 원 추가 가능
