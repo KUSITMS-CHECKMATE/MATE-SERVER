@@ -1,0 +1,278 @@
+# Grafana Alloy (노드마다 1개, DaemonSet)
+# - 자기 노드의 pod만 수집한다 (NODE_NAME). 지표는 허용 목록만 보내 Grafana Cloud 무료 한도(활성 시계열 1만)를 지킨다.
+# - 로그는 전송 전에 tossUserKey·userKey 값을 *** 로 가린다.
+# - 전송 주소·계정·토큰: Secret grafana-cloud (ExternalSecret, deploy/monitoring-cloud/externalsecret-grafana-cloud.yaml)
+controller:
+  type: daemonset
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+  volumes:
+    extra:
+      - name: host-proc
+        hostPath:
+          path: /proc
+      - name: host-sys
+        hostPath:
+          path: /sys
+      - name: host-root
+        hostPath:
+          path: /
+
+configReloader:
+  resources:
+    requests:
+      cpu: 5m
+      memory: 16Mi
+    limits:
+      memory: 48Mi
+
+alloy:
+  stabilityLevel: generally-available
+  envFrom:
+    - secretRef:
+        name: grafana-cloud
+  extraEnv:
+    - name: NODE_NAME
+      valueFrom:
+        fieldRef:
+          fieldPath: spec.nodeName
+  mounts:
+    extra:
+      - name: host-proc
+        mountPath: /host/proc
+        readOnly: true
+      - name: host-sys
+        mountPath: /host/sys
+        readOnly: true
+      - name: host-root
+        mountPath: /host/root
+        readOnly: true
+        mountPropagation: HostToContainer
+  resources:
+    requests:
+      cpu: 20m
+      memory: 96Mi
+    limits:
+      memory: 320Mi
+  configMap:
+    content: |-
+      logging {
+        level = "warn"
+      }
+
+      // ---------- 전송 ----------
+      prometheus.remote_write "grafana_cloud" {
+        external_labels = { cluster = "mate" }
+        endpoint {
+          url = sys.env("GC_METRICS_URL")
+          basic_auth {
+            username = sys.env("GC_METRICS_USER")
+            password = sys.env("GC_TOKEN")
+          }
+        }
+      }
+
+      loki.write "grafana_cloud" {
+        external_labels = { cluster = "mate" }
+        endpoint {
+          url = sys.env("GC_LOGS_URL")
+          basic_auth {
+            username = sys.env("GC_LOGS_USER")
+            password = sys.env("GC_TOKEN")
+          }
+        }
+      }
+
+      // ---------- 탐색: 자기 노드만 ----------
+      discovery.kubernetes "pods" {
+        role = "pod"
+        selectors {
+          role  = "pod"
+          field = "spec.nodeName=" + sys.env("NODE_NAME")
+        }
+      }
+
+      discovery.kubernetes "nodes" {
+        role = "node"
+        selectors {
+          role  = "node"
+          field = "metadata.name=" + sys.env("NODE_NAME")
+        }
+      }
+
+      // ---------- 컨테이너 자원 (kubelet cAdvisor) ----------
+      discovery.relabel "cadvisor" {
+        targets = discovery.kubernetes.nodes.targets
+        rule {
+          target_label = "__metrics_path__"
+          replacement  = "/metrics/cadvisor"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_node_name"]
+          target_label  = "node"
+        }
+      }
+
+      prometheus.scrape "cadvisor" {
+        targets           = discovery.relabel.cadvisor.output
+        scheme            = "https"
+        bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+        tls_config {
+          insecure_skip_verify = true
+        }
+        scrape_interval = "60s"
+        forward_to      = [prometheus.relabel.cadvisor.receiver]
+      }
+
+      prometheus.relabel "cadvisor" {
+        rule {
+          source_labels = ["__name__"]
+          regex         = "container_memory_working_set_bytes|container_cpu_usage_seconds_total"
+          action        = "keep"
+        }
+        rule {
+          source_labels = ["container"]
+          regex         = "|POD"
+          action        = "drop"
+        }
+        rule {
+          regex  = "__name__|namespace|pod|container|node|cpu|job|instance"
+          action = "labelkeep"
+        }
+        forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+      }
+
+      // ---------- 노드 자원 (내장 node exporter) ----------
+      prometheus.exporter.unix "node" {
+        procfs_path    = "/host/proc"
+        sysfs_path     = "/host/sys"
+        rootfs_path    = "/host/root"
+        set_collectors = ["cpu", "meminfo", "filesystem", "loadavg"]
+      }
+
+      prometheus.scrape "node" {
+        targets         = prometheus.exporter.unix.node.targets
+        scrape_interval = "60s"
+        forward_to      = [prometheus.relabel.node.receiver]
+      }
+
+      prometheus.relabel "node" {
+        rule {
+          source_labels = ["__name__"]
+          regex         = "node_memory_MemAvailable_bytes|node_memory_MemTotal_bytes|node_cpu_seconds_total|node_filesystem_avail_bytes|node_filesystem_size_bytes|node_load1"
+          action        = "keep"
+        }
+        rule {
+          target_label = "node"
+          replacement  = sys.env("NODE_NAME")
+        }
+        forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+      }
+
+      // ---------- mate 앱 (Spring Actuator) ----------
+      discovery.relabel "mate" {
+        targets = discovery.kubernetes.pods.targets
+        rule {
+          source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_label_app", "__meta_kubernetes_pod_container_port_name", "__meta_kubernetes_pod_phase"]
+          regex         = "mate;mate;http;Running"
+          action        = "keep"
+        }
+        rule {
+          target_label = "__metrics_path__"
+          replacement  = "/actuator/prometheus"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          target_label = "node"
+          replacement  = sys.env("NODE_NAME")
+        }
+      }
+
+      prometheus.scrape "mate" {
+        targets         = discovery.relabel.mate.output
+        job_name        = "mate"
+        scrape_interval = "30s"
+        forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+      }
+
+      // ---------- kube-state-metrics (허용 목록은 차트 값에서 제한) ----------
+      discovery.relabel "ksm" {
+        targets = discovery.kubernetes.pods.targets
+        rule {
+          source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_label_app_kubernetes_io_name", "__meta_kubernetes_pod_container_port_name"]
+          regex         = "monitoring-cloud;kube-state-metrics;http"
+          action        = "keep"
+        }
+      }
+
+      prometheus.scrape "ksm" {
+        targets         = discovery.relabel.ksm.output
+        job_name        = "kube-state-metrics"
+        honor_labels    = true
+        scrape_interval = "60s"
+        forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+      }
+
+      // ---------- 로그 ----------
+      discovery.relabel "logs" {
+        targets = discovery.kubernetes.pods.targets
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex         = "monitoring|monitoring-cloud"
+          action        = "drop"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app", "__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          separator     = ""
+          target_label  = "app"
+        }
+        rule {
+          target_label = "node"
+          replacement  = sys.env("NODE_NAME")
+        }
+        // 포트가 여러 개인 컨테이너는 포트마다 대상이 생겨 로그가 중복 수집된다 → 포트 정보를 지워 대상을 하나로 만든다
+        rule {
+          regex  = "__meta_kubernetes_pod_container_port_.*"
+          action = "labeldrop"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+          separator     = "/"
+          target_label  = "__address__"
+        }
+      }
+
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.logs.output
+        forward_to = [loki.process.mask.receiver]
+      }
+
+      // tossUserKey=값, userKey=값 → ***
+      loki.process "mask" {
+        stage.replace {
+          expression = `(?:tossUserKey|userKey)=([^,\s"\\]+)`
+          replace    = "***"
+        }
+        forward_to = [loki.write.grafana_cloud.receiver]
+      }

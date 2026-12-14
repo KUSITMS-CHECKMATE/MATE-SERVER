@@ -1,0 +1,22 @@
+# 알림 규칙에 쓰는 지표만 노출 (시계열·메모리 절약)
+metricAllowlist:
+  - kube_pod_status_phase
+  - kube_pod_container_status_restarts_total
+  - kube_pod_container_status_waiting_reason
+  - kube_node_status_condition
+  - kube_deployment_status_replicas_unavailable
+  - kube_deployment_status_replicas_available
+  - kube_deployment_spec_replicas
+collectors:
+  - pods
+  - nodes
+  - deployments
+prometheus:
+  monitor:
+    enabled: false
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 96Mi

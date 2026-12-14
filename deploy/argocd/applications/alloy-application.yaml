@@ -1,0 +1,32 @@
+# 노드마다 Grafana Alloy 1개: 지표·로그를 Grafana Cloud로 전송 (설정: deploy/monitoring-cloud/helm/alloy-values.yaml)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "16"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: alloy
+      targetRevision: 1.16.1
+      helm:
+        releaseName: alloy
+        valueFiles:
+          - $values/deploy/monitoring-cloud/helm/alloy-values.yaml
+    - repoURL: https://github.com/KUSITMS-CHECKMATE/MATE-SERVER.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring-cloud
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

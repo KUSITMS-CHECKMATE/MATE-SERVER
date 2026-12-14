@@ -1,0 +1,32 @@
+# 알림 규칙용 kube-state-metrics (필요한 지표만). kube-prometheus-stack 제거 후에도 남는다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-state-metrics-cloud
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "15"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-state-metrics
+      targetRevision: 9.2.0
+      helm:
+        releaseName: ksm
+        valueFiles:
+          - $values/deploy/monitoring-cloud/helm/kube-state-metrics-values.yaml
+    - repoURL: https://github.com/KUSITMS-CHECKMATE/MATE-SERVER.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring-cloud
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -9,3 +9,6 @@ resources:
   - applications/loki-stack-application.yaml
   - applications/mate-application.yaml
   - applications/monitoring-application.yaml
+  - applications/monitoring-cloud-application.yaml
+  - applications/kube-state-metrics-cloud-application.yaml
+  - applications/alloy-application.yaml

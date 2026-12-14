@@ -1,0 +1,25 @@
+# Grafana Cloud 연동용 SecretStore·ExternalSecret (Kustomize). 수집기는 alloy, 클러스터 지표는 kube-state-metrics-cloud 앱.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring-cloud
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "14"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/KUSITMS-CHECKMATE/MATE-SERVER.git
+    targetRevision: main
+    path: deploy/monitoring-cloud
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring-cloud
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

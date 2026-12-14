@@ -148,6 +148,46 @@ $S finalize         # Grafana DB 복원, 노드·pod 상태 확인, join 토큰 
 - `worker-bootstrap.sh`: 기존 worker 구성 재현(Ubuntu 22.04, containerd + SystemdCgroup, pkgs.k8s.io v1.29 1.29.15 hold, overlay·br_netfilter, sysctl, 스왑 없음). CNI(Cilium)는 DaemonSet이 자동 설치
 - 되돌리기: tfvars를 `Standard_B2ls_v2` + `22_04-lts-gen2`로 되돌린 뒤 `replace` → `bootstrap` → `finalize` 재실행(그동안 서비스는 control에서 동작)
 
+## 3차(A안): 모니터링 Grafana Cloud 이전 + control 4GB
+- 목표: control VM B2s_v2(8GB) → B2ls_v2(4GB), 월 약 5.2만 원 절감 (16.2만 → 약 11.0만)
+- AMD·ARM 교체(7·8단계): Microsoft 할당량 보류(요청 2612140060000969)로 보류
+- 순서: P0 준비 → P1 Alloy 병행 운영(3~7일) → P2 기존 모니터링 제거 → P3 pod 재배치(3~7일 관찰) → P4 control 크기 변경
+
+### P0. 사전 준비 (사용자)
+- Grafana Cloud 무료 스택 생성, 무료 한도 확인(활성 시계열 1만, 로그 월 50GB, 보관 기간)
+- Access Policy 토큰 발급(scope: `metrics:write`, `logs:write`)
+- Key Vault `kusitms-mate-keyvault`에 직접 입력
+  - `grafana-cloud-metrics-url`: Prometheus remote write 주소(`.../api/prom/push`)
+  - `grafana-cloud-metrics-user`: Prometheus 사용자 번호
+  - `grafana-cloud-logs-url`: Loki 주소(`.../loki/api/v1/push`)
+  - `grafana-cloud-logs-user`: Loki 사용자 번호
+  - `grafana-cloud-token`: 위 토큰
+- ESO 인증 시크릿 복사 (값은 화면에 출력하지 않음)
+```bash
+kubectl create namespace monitoring-cloud --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n monitoring get secret eso-azure-credentials -o json \
+  | python3 -c "import sys,json; d=json.load(sys.stdin); m=d['metadata']; [m.pop(k,None) for k in ('uid','resourceVersion','creationTimestamp','managedFields','ownerReferences','annotations')]; m['namespace']='monitoring-cloud'; print(json.dumps(d))" \
+  | kubectl apply -f -
+```
+
+### P1. Alloy 병행 운영 (다운타임 없음)
+- 머지 시 ArgoCD가 `monitoring-cloud`, `kube-state-metrics-cloud`, `alloy` 앱 생성
+- 구성
+  - `deploy/monitoring-cloud/helm/alloy-values.yaml`: 노드마다 Alloy 1개, 자기 노드만 수집
+    - 지표: cAdvisor(컨테이너 CPU·메모리), 내장 node exporter, mate(`/actuator/prometheus`), kube-state-metrics(허용 목록)
+    - 로그: monitoring·monitoring-cloud 제외 전체, `tossUserKey=`·`userKey=` 값 `***` 처리
+  - `deploy/monitoring-cloud/helm/kube-state-metrics-values.yaml`: 알림 규칙용 지표 7종만 노출
+- 확인 (3~7일)
+```bash
+kubectl -n monitoring-cloud get pod -o wide            # alloy 2개(노드별), ksm 1개 Running
+kubectl -n monitoring-cloud logs ds/alloy -c alloy --tail=50 | grep -iE "err|fail" || echo ok
+kubectl -n monitoring-cloud top pod 2>/dev/null || true # Metrics API 없으면 Grafana Cloud 대시보드로 확인
+```
+  - Grafana Cloud 사용량: 활성 시계열 1만 미만, 일 로그량
+  - 로그 마스킹: `{namespace="mate"} |= "userKey="` 결과에 원래 값이 없는지
+  - 대시보드(mate-application, mate-logs) 가져오기, 알림 규칙 7개 재작성, Discord 연락처(웹훅은 사용자 입력), 테스트 알림 수신
+- 되돌리기: `deploy/argocd/kustomization.yaml`에서 세 앱 제거 후 머지
+
 ## 범위 밖 후속 검토
 - control 공인 IP 제거(월 약 -4,800원): SSH 접속 유지를 위해 보류. Bastion 리소스는 `Failed` 상태(원인 미확인, 미사용)
 - PostgreSQL 무료 혜택 종료 시 월 2~3만 원 추가 가능
