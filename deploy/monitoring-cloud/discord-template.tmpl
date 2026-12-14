@@ -1,0 +1,34 @@
+{{/* Grafana Cloud 알림 템플릿 mate-discord. 연락처 discord(Discord)의 Title = mate.title, Message Content = mate.message.
+     알림 정책: severity=~warning|critical, 폴더 MATE → discord, group_by [alertname, namespace], 30s / 5m / 2h.
+     기존 AlertmanagerConfig(deploy/monitoring/alertmanagerconfig-discord.yaml) 형식과 동일. 웹훅 주소는 Git에 두지 않는다. */}}
+{{ define "mate.title" }}{{ if eq .Status "firing" }}🚨 {{ .CommonLabels.alertname }}{{ else }}✅ {{ .CommonLabels.alertname }}{{ end }}{{ end }}
+
+{{ define "mate.message" }}{{ if eq .Status "firing" -}}
+@here PROD 환경에서 알람이 발생했습니다!
+{{ range .Alerts.Firing -}}
+{{ .Annotations.summary }}
+
+1. 상태 변경
+정상 → ALARM
+2. 환경
+PROD
+3. Namespace
+{{ .Labels.namespace }}{{ if .Labels.pod }} | Pod: {{ .Labels.pod }}{{ end }}
+4. 심각도
+{{ .Labels.severity | toUpper }}
+5. 상세 정보
+{{ .Annotations.description }}
+{{ end -}}
+{{- else -}}
+@here PROD 환경의 알람이 해소되었습니다.
+{{ range .Alerts.Resolved -}}
+{{ .Annotations.summary }}
+
+1. 상태 변경
+ALARM → 정상
+2. 환경
+PROD
+3. Namespace
+{{ .Labels.namespace }}{{ if .Labels.pod }} | Pod: {{ .Labels.pod }}{{ end }}
+{{ end -}}
+{{- end }}{{ end }}
