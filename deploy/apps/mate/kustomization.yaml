@@ -16,6 +16,6 @@ resources:
 - redis.yaml
 images:
 - name: ghcr.io/kusitms-checkmate/mate
-  newTag: gha-115
+  newTag: gha-116
 - name: ghcr.io/kusitms-checkmate/mate-pdf
   newTag: gha-112
